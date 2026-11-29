@@ -1,0 +1,11 @@
+// Neon pooled URL is for the running API. The direct URL is for Prisma migrations.
+// Prisma 6 keeps both URLs in this file. No models yet; the first migration is Phase 1.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
