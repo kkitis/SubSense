@@ -1,5 +1,5 @@
 // Neon pooled URL is for the running API. The direct URL is for Prisma migrations.
-// Prisma 6 keeps both URLs in this file. No models yet; the first migration is Phase 1.
+// Prisma 6 keeps both URLs in this file.
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,4 +8,115 @@ datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+}
+
+enum SubscriptionStatus {
+  active
+  trial
+  cancelled
+}
+
+enum BillingCycle {
+  monthly
+  annual
+}
+
+enum FlagType {
+  INACTIVE_SEAT
+  UNKNOWN_USAGE
+  RENEWAL_SOON
+  TRIAL_ENDING
+  REDUNDANT_TOOLS
+  SHADOW_IT
+}
+
+enum FlagStatus {
+  open
+  resolved
+  dismissed
+}
+
+model Tool {
+  id            String         @id @default(cuid())
+  name          String
+  category      String
+  vendorKnown   Boolean
+  subscriptions Subscription[]
+  usageEvents   UsageEvent[]
+}
+
+model Subscription {
+  id                 String             @id @default(cuid())
+  toolId             String
+  tool               Tool               @relation(fields: [toolId], references: [id])
+  department         String
+  ownerName          String
+  ownerEmail         String
+  costPerSeatMonthly Decimal            @db.Decimal(10, 2)
+  seatsPaid          Int
+  billingCycle       BillingCycle
+  renewalDate        DateTime
+  trialEndDate       DateTime?
+  status             SubscriptionStatus
+  seats              Seat[]
+  contract           Contract?
+  spendRecords       SpendRecord[]
+  flags              Flag[]
+}
+
+model Seat {
+  id             String       @id @default(cuid())
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id])
+  userEmail      String
+  assignedAt     DateTime
+  usageEvent     UsageEvent?
+  flags          Flag[]
+}
+
+// One latest-activity row per seat. A tool with no rows here is unknown, not inactive.
+model UsageEvent {
+  id           String   @id @default(cuid())
+  seatId       String   @unique
+  seat         Seat     @relation(fields: [seatId], references: [id])
+  toolId       String
+  tool         Tool     @relation(fields: [toolId], references: [id])
+  lastActiveAt DateTime
+}
+
+model Contract {
+  id               String       @id @default(cuid())
+  subscriptionId   String       @unique
+  subscription     Subscription @relation(fields: [subscriptionId], references: [id])
+  startDate        DateTime
+  endDate          DateTime
+  noticePeriodDays Int
+  autoRenew        Boolean
+}
+
+model SpendRecord {
+  id                    String        @id @default(cuid())
+  vendorName            String
+  amount                Decimal       @db.Decimal(10, 2)
+  date                  DateTime
+  department            String
+  matchedSubscriptionId String?
+  matchedSubscription   Subscription? @relation(fields: [matchedSubscriptionId], references: [id])
+}
+
+model Flag {
+  id                      String        @id @default(cuid())
+  type                    FlagType
+  subscriptionId          String?
+  subscription            Subscription? @relation(fields: [subscriptionId], references: [id])
+  seatId                  String?
+  seat                    Seat?         @relation(fields: [seatId], references: [id])
+  reason                  String
+  estimatedMonthlySavings Decimal?      @db.Decimal(10, 2)
+  ownerName               String
+  dueDate                 DateTime?
+  status                  FlagStatus    @default(open)
+  createdAt               DateTime      @default(now())
+  resolvedAt              DateTime?
+  dedupeKey               String        @unique
 }

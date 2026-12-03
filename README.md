@@ -6,7 +6,7 @@ The Express API and the React app run on your machine. Postgres is hosted on [Ne
 
 ## Status
 
-This is the Phase 0 scaffold: a health check, Prisma pointed at Neon, and a page that shows that check. Subscriptions, seed data, detection, and the dashboard come in later phases.
+Phase 1 stores a synthetic company in Neon: tools, subscriptions, seats, usage, contracts, and spend. The API still only exposes a health check. Detection and the dashboard come in later phases. The seed does not create flags.
 
 ## Run the scaffold
 
@@ -60,6 +60,17 @@ npm run dev
 
 Open http://localhost:5173. The page calls `/api/health` through the Vite proxy. When Neon answers, the page shows `"db": "up"`.
 
+## Migrate and seed
+
+From `backend`, after `.env` has your Neon strings:
+
+```powershell
+npm run migrate -- --name init
+npm run seed
+```
+
+Run the migration once. It uses `DIRECT_URL` (the direct Neon connection) and creates the tables. `npm run seed` replaces the demo company. It is synthetic data fixed to 1 June 2026, not the day you run it. Running it again deletes those demo rows and writes them again. It does not write flags. Flags appear only after Phase 2 runs detection against that same reference date.
+
 ## Tests
 
 From `backend`:
@@ -68,7 +79,7 @@ From `backend`:
 npm test
 ```
 
-The health test mocks the database client, so it does not need Neon credentials.
+The health test mocks the database client, and the seed fixture test only reads the in-memory company. Neither needs Neon credentials.
 
 ## Lint and format
 
@@ -82,10 +93,10 @@ npm run format
 ## Limitations
 
 - No vendor integrations. Nothing here can change a subscription at a real provider.
-- Rule-based flags and the dashboard are not built yet.
+- Detection, CSV import, and the dashboard are not built yet.
 - When savings appear in a later phase, they are potential savings on demo data, not measured savings.
-- Detection and CSV import are not part of this scaffold.
+- The seeded company is synthetic. Nothing in it is a real subscription or a real saving.
 
 ## Next
 
-Phase 1 adds the Prisma models, the first migration against Neon (`DIRECT_URL`), and a deterministic seed with planted demo cases.
+Phase 2 adds the detection rules and `POST /api/detection/run`, using 1 June 2026 as `now` so the planted cases stay stable.

@@ -9,9 +9,14 @@
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
     "generate": "node scripts/with-root-env.js npx prisma generate",
+    "migrate": "node scripts/with-root-env.js npx prisma migrate dev",
+    "seed": "node scripts/with-root-env.js npx prisma db seed",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "jest --runInBand"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
   },
   "jest": {
     "testEnvironment": "node",
