@@ -1,4 +1,5 @@
 const { SEED_NOW, addDays } = require('./clock');
+const { formatCents, toCents } = require('../money');
 
 const FIRST_NAMES = [
   'Alex',
@@ -358,7 +359,43 @@ const contracts = [
   },
 ];
 
+const toolById = Object.fromEntries(tools.map((item) => [item.id, item]));
+
+// The six months before SEED_NOW, as UTC midnight on the 1st: 2025-12 to 2026-05.
+const INVOICE_MONTHS = [6, 5, 4, 3, 2, 1].map(
+  (monthsBack) =>
+    new Date(
+      Date.UTC(
+        SEED_NOW.getUTCFullYear(),
+        SEED_NOW.getUTCMonth() - monthsBack,
+        1,
+      ),
+    ),
+);
+
+function invoiceId(subscriptionId, date) {
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  return `spend_${subscriptionId}_${date.getUTCFullYear()}_${month}`;
+}
+
+// Matched monthly invoices give the spend charts something to draw. The trial and the
+// annual GitHub plan are left out. Figma's May invoice is spend_figma below.
+const monthlyInvoices = subscriptions
+  .filter((item) => item.status === 'active' && item.billingCycle === 'monthly')
+  .flatMap((item) =>
+    INVOICE_MONTHS.map((date) => ({
+      id: invoiceId(item.id, date),
+      vendorName: toolById[item.toolId].name,
+      amount: formatCents(toCents(item.costPerSeatMonthly) * item.seatsPaid),
+      date,
+      department: item.department,
+      matchedSubscriptionId: item.id,
+    })),
+  )
+  .filter((item) => item.id !== 'spend_sub_figma_2026_05');
+
 const spendRecords = [
+  ...monthlyInvoices,
   {
     id: 'spend_northwind',
     vendorName: 'Northwind Analytics',

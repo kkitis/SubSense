@@ -115,6 +115,54 @@ describe('demo company fixture', () => {
     }
   });
 
+  it('adds six months of matched invoices for active monthly plans', () => {
+    const invoices = company.spendRecords.filter((item) =>
+      /^spend_sub_.+_\d{4}_\d{2}$/.test(item.id),
+    );
+    const billed = company.subscriptions.filter(
+      (item) => item.status === 'active' && item.billingCycle === 'monthly',
+    );
+
+    // One month per plan, less Figma May, which spend_figma covers.
+    expect(invoices).toHaveLength(billed.length * 6 - 1);
+    expect(company.spendRecords).toHaveLength(invoices.length + 2);
+
+    const months = new Set(
+      invoices.map((item) => item.date.toISOString().slice(0, 7)),
+    );
+    expect([...months].sort()).toEqual([
+      '2025-12',
+      '2026-01',
+      '2026-02',
+      '2026-03',
+      '2026-04',
+      '2026-05',
+    ]);
+
+    for (const item of invoices) {
+      const plan = subscription(item.matchedSubscriptionId);
+      expect(plan).toBeDefined();
+      expect(item.vendorName).toBe(tool(plan.toolId).name);
+      expect(item.department).toBe(plan.department);
+      expect(item.date < SEED_NOW).toBe(true);
+    }
+
+    const slack = company.spendRecords.find(
+      (item) => item.id === 'spend_sub_slack_2026_01',
+    );
+    expect(slack.amount).toBe('175.00');
+    expect(
+      company.spendRecords.some(
+        (item) => item.id === 'spend_sub_figma_2026_05',
+      ),
+    ).toBe(false);
+    expect(
+      invoices.some((item) =>
+        ['sub_loom', 'sub_github'].includes(item.matchedSubscriptionId),
+      ),
+    ).toBe(false);
+  });
+
   it('does not plant a second category overlap', () => {
     const departmentsByCategory = new Map();
 

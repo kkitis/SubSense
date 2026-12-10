@@ -6,7 +6,9 @@ The Express API and the React app run on your machine. Postgres is hosted on [Ne
 
 ## Status
 
-Phase 1 stores a synthetic company in Neon: tools, subscriptions, seats, usage, contracts, and spend. The API still only exposes a health check. Detection and the dashboard come in later phases. The seed does not create flags.
+Phase 3 is done. The API imports spend and usage CSVs, lists subscriptions, spend, seats, and flags, runs detection, and lets a person resolve or dismiss a flag. The React page still shows the health check. The scheduler and the dashboard are not built.
+
+`npm run seed` writes the company and zero flags. Call the detection endpoint to create flags. It uses 1 June 2026, the same date as the seed.
 
 ## Run the scaffold
 
@@ -69,7 +71,85 @@ npm run migrate -- --name init
 npm run seed
 ```
 
-Run the migration once. It uses `DIRECT_URL` (the direct Neon connection) and creates the tables. `npm run seed` replaces the demo company. It is synthetic data fixed to 1 June 2026, not the day you run it. Running it again deletes those demo rows and writes them again. It does not write flags. Flags appear only after Phase 2 runs detection against that same reference date.
+Run the migration once. It uses `DIRECT_URL` (the direct Neon connection) and creates the tables. `npm run seed` replaces the demo company. It is synthetic data fixed to 1 June 2026, not the day you run it. Running it again deletes those demo rows and writes them again. It does not write flags.
+
+## Run detection
+
+With the API running, from another terminal:
+
+```powershell
+curl.exe -X POST http://localhost:3001/api/detection/run
+```
+
+The run uses 1 June 2026, not today's date. The first call inserts 10 flags:
+
+- 5 inactive Figma seats (60, 75, 90, 120, and 180 days)
+- Amplitude, because that tool has no usage data
+- the GitHub renewal, with a notice deadline of 7 June 2026
+- the Loom trial
+- Linear and Jira as a possible project-management overlap
+- the unmatched Northwind Analytics spend
+
+The 59-day Figma seat and the Google Workspace renewal 31 days out are not flagged. A second call inserts nothing. Dismissed or resolved flags stay closed. Detection only writes flags. It does not change a subscription or a seat.
+
+## API
+
+Base path `/api`. Every response is JSON. Bad input gets a `400` with an `error` message. If Neon cannot be reached, the response is `503` `{ "status": "degraded" }`.
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/health` | Checks the database with `SELECT 1`. |
+| `POST /api/detection/run` | Runs the rules at 1 June 2026 and returns new flag counts by type. |
+| `POST /api/import/spend` | Imports a spend CSV (form field `file`). |
+| `POST /api/import/usage` | Imports a usage CSV (form field `file`). |
+| `GET /api/subscriptions` | Subscriptions with tool, owner, department, cost, and renewal date, soonest renewal first. |
+| `GET /api/spend/summary?groupBy=app\|department\|month` | Spend totals for charts. `groupBy` is required. |
+| `GET /api/seats?status=inactive\|unknown\|active` | Seats with a status computed at 1 June 2026. `status` is optional. |
+| `GET /api/flags?type=&status=` | Flags, filtered by type and status if given. |
+| `PATCH /api/flags/:id` | Body `{ "status": "resolved" }` or `{ "status": "dismissed" }`. Nothing else is accepted. |
+
+Seat status uses the same rule code as detection. A seat with no usage row is `unknown`, never `inactive`. No endpoint changes a subscription, a seat, a tool, or a contract. The only flag write is a status change to `resolved` or `dismissed`, and nothing sets a flag back to `open`.
+
+Spend totals come only from spend records. The seed includes six months of matched monthly invoices (December 2025 to May 2026), so the charts have data. All of it is synthetic.
+
+## CSV import
+
+Both imports are all-or-nothing. If any row is invalid, the response is `400` with one entry per problem, and nothing is saved. Row numbers match a spreadsheet: the header is row 1 and the first data row is row 2. Header names are case-insensitive. Extra columns are ignored. Dates must be `YYYY-MM-DD`. Files must end in `.csv`, be at most 1 MB, and have at most 5000 rows.
+
+**Spend** (`POST /api/import/spend`): `vendor_name,amount,date,department`
+
+- `amount` is a positive number with at most 2 decimals, such as `150.00`.
+- A row is matched to a subscription when `vendor_name` is a known tool and that tool has a subscription in the same department. An unknown vendor stays unmatched, and the next detection run flags it as possible shadow IT.
+- A row identical to an existing record (same vendor, amount, date, and department) is skipped, so uploading the same file twice does not double the spend.
+- The response is `201` with `{ "created", "skipped", "matched" }`.
+
+**Usage** (`POST /api/import/usage`): `user_email,tool,last_active_date`
+
+- Each row must name an existing seat: that user must hold a seat on that tool. The import never creates seats.
+- `last_active_date` cannot be after 1 June 2026, the demo date.
+- Each seat keeps one latest-activity date. An older date never replaces a newer one.
+- The response is `201` with `{ "created", "updated", "unchanged" }`.
+
+Imports do not run detection. Call `POST /api/detection/run` afterwards.
+
+Sample files are in `backend/sample-data/`. From `backend`, with the API running:
+
+```powershell
+curl.exe -F "file=@sample-data/spend.csv" http://localhost:3001/api/import/spend
+curl.exe -F "file=@sample-data/usage.csv" http://localhost:3001/api/import/usage
+curl.exe -F "file=@sample-data/spend-invalid.csv" http://localhost:3001/api/import/spend
+```
+
+The first two leave the 10 demo flags unchanged. The third returns row errors for rows 2, 3, and 4 and saves nothing.
+
+Read and resolve:
+
+```powershell
+curl.exe "http://localhost:3001/api/spend/summary?groupBy=month"
+curl.exe "http://localhost:3001/api/seats?status=inactive"
+curl.exe "http://localhost:3001/api/flags?status=open"
+curl.exe -X PATCH -H "Content-Type: application/json" -d '{\"status\":\"dismissed\"}' http://localhost:3001/api/flags/<id>
+```
 
 ## Tests
 
@@ -79,7 +159,9 @@ From `backend`:
 npm test
 ```
 
-The health test mocks the database client, and the seed fixture test only reads the in-memory company. Neither needs Neon credentials.
+The API tests (health, detection, import, read, and flags) mock the database. The rule, CSV validation, spend summary, and seed fixture tests only read in-memory data. All of those pass without Neon.
+
+The planted-case integration test runs only when `TEST_DATABASE_URL` is a direct connection string for a second Neon database or branch. Leave the example placeholder in place to skip it. Do not point it at the pooled URL, and do not point it at the database the app uses.
 
 ## Lint and format
 
@@ -93,10 +175,12 @@ npm run format
 ## Limitations
 
 - No vendor integrations. Nothing here can change a subscription at a real provider.
-- Detection, CSV import, and the dashboard are not built yet.
-- When savings appear in a later phase, they are potential savings on demo data, not measured savings.
+- The scheduler and the dashboard are not built yet.
+- There is no auth. Anyone who can reach the API can import CSVs and close flags.
+- The demo clock is fixed at 1 June 2026. Seat status and detection ignore today's date.
+- Flag savings are potential savings on demo data, not measured savings.
 - The seeded company is synthetic. Nothing in it is a real subscription or a real saving.
 
 ## Next
 
-Phase 2 adds the detection rules and `POST /api/detection/run`, using 1 June 2026 as `now` so the planted cases stay stable.
+Phase 4 adds a daily node-cron job that calls the same detection function, controlled by `DETECTION_CRON` and `DETECTION_ENABLED`.
