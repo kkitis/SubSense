@@ -1,44 +1,83 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import Banner from './components/Banner.jsx';
+import Tabs, { useHashTab } from './components/Tabs.jsx';
+import { openCountsByTab, visibleFlags } from './lib/dashboard.js';
+import { useDashboardData } from './useDashboardData.js';
+import InactiveSeats from './views/InactiveSeats.jsx';
+import Overview from './views/Overview.jsx';
+import OverlapsShadowIt from './views/OverlapsShadowIt.jsx';
+import RenewalsTrials from './views/RenewalsTrials.jsx';
+import SuggestedSavings from './views/SuggestedSavings.jsx';
+
+const VIEWS = {
+  overview: Overview,
+  seats: InactiveSeats,
+  renewals: RenewalsTrials,
+  overlaps: OverlapsShadowIt,
+  savings: SuggestedSavings,
+};
 
 export default function App() {
-  const [health, setHealth] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetch('/api/health')
-      .then(async (response) => {
-        const body = await response.json();
-        if (!cancelled) setHealth(body);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError(
-            'The API did not respond. Start the backend on port 3001 and refresh.',
-          );
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const tab = useHashTab();
+  const [showClosed, setShowClosed] = useState(false);
+  const { status, data, error, reload, updateFlag } = useDashboardData();
+  const View = VIEWS[tab];
 
   return (
     <main>
-      <p className="banner">
-        Demo with synthetic data. SubSense only recommends; it never changes
-        subscriptions.
-      </p>
-      <h1>SubSense</h1>
-      <p className="lede">
-        API health check. Subscription data and savings flags come in later
-        phases. Any data in this project is synthetic.
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {!error && !health && <p>Checking the API…</p>}
-      {health && <pre>{JSON.stringify(health, null, 2)}</pre>}
+      <Banner />
+      <header className="page-header">
+        <div>
+          <h1>SubSense</h1>
+          <p className="lede">
+            What a fictional company pays for, who uses it, and what could be
+            reviewed. All data is synthetic.
+          </p>
+        </div>
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={showClosed}
+            onChange={(event) => setShowClosed(event.target.checked)}
+          />
+          Show resolved and dismissed
+        </label>
+      </header>
+
+      <Tabs
+        active={tab}
+        counts={data ? openCountsByTab(data.flags) : undefined}
+      />
+
+      {status === 'loading' && (
+        <p className="status" aria-live="polite">
+          Loading demo data…
+        </p>
+      )}
+
+      {status === 'error' && (
+        <div className="status error-box" role="alert">
+          <p>{error}</p>
+          <button type="button" onClick={reload}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {status === 'ready' && (
+        <>
+          {data.flags.length === 0 && (
+            <p className="status empty">
+              No flags yet. Run detection from the backend; see README.
+            </p>
+          )}
+          <View
+            data={data}
+            flags={visibleFlags(data.flags, showClosed)}
+            onFlagUpdated={updateFlag}
+          />
+        </>
+      )}
     </main>
   );
 }

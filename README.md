@@ -6,7 +6,7 @@ The Express API and the React app run on your machine. Postgres is hosted on [Ne
 
 ## Status
 
-Phase 4 is done. The API imports spend and usage CSVs, lists subscriptions, spend, seats, and flags, runs detection on demand and once a day, and lets a person resolve or dismiss a flag. The React page still shows the health check. The dashboard is not built.
+Phase 5 is done. The API imports spend and usage CSVs, lists subscriptions, spend, seats, and flags, runs detection on demand and once a day, and lets a person resolve or dismiss a flag. The React dashboard shows spend, the open flags in five views, and Resolve and Dismiss buttons.
 
 `npm run seed` writes the company and zero flags. Call the detection endpoint to create flags. It uses 1 June 2026, the same date as the seed.
 
@@ -60,7 +60,19 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The page calls `/api/health` through the Vite proxy. When Neon answers, the page shows `"db": "up"`.
+Open http://localhost:5173. The dashboard calls the API through the Vite proxy (`/api` goes to port 3001). If the API is not running, the page says so and offers Retry. After a fresh seed there are no flags until you run detection (see below).
+
+## Dashboard
+
+Every view shows the banner "Demo with synthetic data. SubSense only recommends; it never changes subscriptions." The tabs are links (`#overview`, `#seats`, `#renewals`, `#overlaps`, `#savings`), and each shows its count of open flags.
+
+- **Overview**: four cards and three bar charts. The monthly run rate is seat price times seats paid for active subscriptions; trials and cancelled plans are left out, and annual plans count at their per-month price. Spend in the latest recorded month includes one-off and unmatched charges, so May 2026 includes the Northwind charge. The cards also show the open flag count and the potential monthly savings (demo data), which is the sum of estimates on open flags. The charts show all recorded spend by app, by department, and by month.
+- **Inactive seats**: flagged seats with tool, user, days inactive, last active date, and monthly cost. A separate **Unknown usage** section lists tools with no usage data. Those are not called inactive and carry no savings estimate.
+- **Renewals and trials**: soonest first, with owner, renewal or trial end date, and the notice due date when there is one.
+- **Overlaps and shadow IT**: each project-management overlap with the subscriptions involved, and each unmatched spend record. A shadow IT flag shows only its reason; no endpoint lists individual spend records.
+- **Suggested savings**: flags with a savings estimate, highest first, each with its reason.
+
+Each open flag has **Resolve** and **Dismiss**. They call `PATCH /api/flags/:id`, the only write the dashboard makes. Closed flags are hidden unless you tick **Show resolved and dismissed**. To bring back the 10 open flags, run `npm run seed` and then the detection call below.
 
 ## Migrate and seed
 
@@ -196,6 +208,14 @@ The API tests (health, detection, import, read, and flags) mock the database. Th
 
 The planted-case integration test runs only when `TEST_DATABASE_URL` is a direct connection string for a second Neon database or branch. Leave the example placeholder in place to skip it. Do not point it at the pooled URL, and do not point it at the database the app uses.
 
+From `frontend`:
+
+```powershell
+npm test
+```
+
+These use Node's built-in test runner (`node:test`), so they need no extra packages and no API. They cover the money helpers and the functions that turn API responses into dashboard rows and totals. The React components are checked by hand in the browser.
+
 ## Lint and format
 
 From `backend` or `frontend`:
@@ -208,7 +228,7 @@ npm run format
 ## Limitations
 
 - No vendor integrations. Nothing here can change a subscription at a real provider.
-- The dashboard is not built yet.
+- The dashboard has no automated component tests. Only its data logic is tested.
 - `npm run seed` does not take the detection lock. Do not reseed while a detection run is going.
 - There is no auth. Anyone who can reach the API can import CSVs and close flags.
 - The demo clock is fixed at 1 June 2026. Seat status and detection ignore today's date.
@@ -217,4 +237,4 @@ npm run format
 
 ## Next
 
-Phase 5 adds the React dashboard: overview charts, inactive seats (with unknown usage kept separate), renewals and trials, overlaps and shadow IT, and suggested savings, each with Resolve and Dismiss.
+Phase 6 is README polish: an architecture overview, screenshots, and a final pass on how to run and test. No Docker.

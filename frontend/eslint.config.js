@@ -15,4 +15,10 @@ export default [
       globals: globals.browser,
     },
   },
+  {
+    files: ['tests/**/*.js'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
 ];
