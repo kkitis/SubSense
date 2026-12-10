@@ -1,6 +1,7 @@
 const { TRANSACTION_OPTIONS, withDirectClient } = require('../db-direct');
 const { money } = require('../money');
 const { FLAG_TYPES } = require('./constants');
+const { acquireDetectionLock } = require('./lock');
 const { detectFlags } = require('./rules');
 
 function emptyCounts() {
@@ -35,6 +36,8 @@ function loadCompany(prisma) {
 
 async function runDetection(prisma, now) {
   return prisma.$transaction(async (tx) => {
+    // Before any read, so two overlapping runs cannot both treat a dedupeKey as new.
+    await acquireDetectionLock(tx);
     const data = await loadCompany(tx);
     const drafts = detectFlags(data, now);
     const existing = await tx.flag.findMany({ select: { dedupeKey: true } });

@@ -7,6 +7,7 @@ const { SEED_NOW } = require('../src/seed/clock');
 const { replaceDemoCompany } = require('../src/seed/replace');
 const { runDetection } = require('../src/detection/run');
 const { FLAG_TYPES } = require('../src/detection/constants');
+const { isDetectionBusy } = require('../src/detection/lock');
 
 function testDatabaseUrl() {
   const envPath = path.join(__dirname, '../../.env');
@@ -119,5 +120,35 @@ suite('detection against the test database', () => {
     expect(dismissed.status).toBe('dismissed');
     expect(dismissed.resolvedAt.toISOString()).toBe('2026-06-02T00:00:00.000Z');
     expect(await prisma.flag.count()).toBe(10);
+  }, 60000);
+
+  it('lets only one of two overlapping runs proceed', async () => {
+    const other = new PrismaClient({ datasourceUrl: databaseUrl });
+    try {
+      await other.$connect();
+      const results = await Promise.allSettled([
+        runDetection(prisma, SEED_NOW),
+        runDetection(other, SEED_NOW),
+      ]);
+
+      // When the runs overlap, the loser is refused. On a fast database the first may
+      // commit before the second starts, and then both succeed with zero new flags.
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          expect(isDetectionBusy(result.reason)).toBe(true);
+        } else {
+          expect(result.value.created).toEqual(emptyCounts());
+        }
+      }
+      expect(results.some((result) => result.status === 'fulfilled')).toBe(
+        true,
+      );
+
+      const keys = await flagKeys();
+      expect(keys).toHaveLength(10);
+      expect(new Set(keys).size).toBe(10);
+    } finally {
+      await other.$disconnect();
+    }
   }, 60000);
 });

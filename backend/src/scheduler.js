@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const { runDetectionOnDirect } = require('./detection/run');
 const { formatUtcDate } = require('./detection/dates');
+const { isDetectionBusy } = require('./detection/lock');
 const { safeErrorText } = require('./routes/errors');
 const { SEED_NOW } = require('./seed/clock');
 
@@ -66,6 +67,10 @@ async function runScheduledDetection({
     log.log(`${TAG} finished in ${ms} ms: ${countSummary(result.created)}`);
     return result;
   } catch (err) {
+    if (isDetectionBusy(err)) {
+      log.log(`${TAG} skipped: another detection run is in progress`);
+      return null;
+    }
     const ms = Date.now() - startedAt;
     log.error(`${TAG} failed after ${ms} ms`);
     log.error(safeErrorText(err));

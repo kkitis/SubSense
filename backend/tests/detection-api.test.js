@@ -37,6 +37,21 @@ describe('POST /api/detection/run', () => {
     expect(runDetectionOnDirect).toHaveBeenCalledWith(SEED_NOW);
   });
 
+  it('returns 409 busy without logging a failure when a run is in progress', async () => {
+    const busy = new Error('A detection run is already in progress.');
+    busy.code = 'DETECTION_BUSY';
+    runDetectionOnDirect.mockRejectedValue(busy);
+
+    const response = await request(app).post('/api/detection/run');
+
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      status: 'busy',
+      error: 'A detection run is already in progress. Try again shortly.',
+    });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('returns 503 without a connection string when the run fails', async () => {
     runDetectionOnDirect.mockRejectedValue(
       new Error('connect failed postgresql://user:secret@host/db'),

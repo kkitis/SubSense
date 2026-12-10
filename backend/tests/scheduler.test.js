@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const { DetectionBusyError } = require('../src/detection/lock');
 const { SEED_NOW } = require('../src/seed/clock');
 const {
   DEFAULT_CRON,
@@ -148,6 +149,17 @@ describe('runScheduledDetection', () => {
     expect(log.log.mock.calls[1][0]).toMatch(
       /^\[detection-job\] finished in \d+ ms: 10 new flags \(INACTIVE_SEAT=5, UNKNOWN_USAGE=1, RENEWAL_SOON=1, TRIAL_ENDING=1, REDUNDANT_TOOLS=1, SHADOW_IT=1\)$/,
     );
+  });
+
+  it('logs a skip, not a failure, when another run holds the lock', async () => {
+    const log = fakeLog();
+    const run = jest.fn().mockRejectedValue(new DetectionBusyError());
+
+    await expect(runScheduledDetection({ run, log })).resolves.toBeNull();
+    expect(log.log).toHaveBeenLastCalledWith(
+      '[detection-job] skipped: another detection run is in progress',
+    );
+    expect(log.error).not.toHaveBeenCalled();
   });
 
   it('resolves to null on failure and never logs the connection string', async () => {

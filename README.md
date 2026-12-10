@@ -33,7 +33,7 @@ Copy-Item .env.example .env
 
 Paste your Neon strings into `.env`. `.env` is gitignored.
 
-`TEST_DATABASE_URL` is unused in this phase. Later tests must use a different Neon database or branch so they do not write into the database the app reads.
+`TEST_DATABASE_URL` is only for the integration test (see Tests). It must be a different Neon database or branch, so the test does not write into the database the app reads.
 
 Neon’s free compute sleeps when idle. The first health check after that can take a few seconds.
 
@@ -92,6 +92,8 @@ The run uses 1 June 2026, not today's date. The first call inserts 10 flags:
 
 The 59-day Figma seat and the Google Workspace renewal 31 days out are not flagged. A second call inserts nothing. Dismissed or resolved flags stay closed. Detection only writes flags. It does not change a subscription or a seat.
 
+Only one detection run can work at a time. Each run first takes a Postgres advisory lock (`pg_try_advisory_xact_lock`) inside its transaction. A call made while another run holds the lock changes nothing and gets `409` `{ "status": "busy" }`. Try again a few seconds later. The lock lives in the database, so it also covers two API processes, and Postgres releases it when the run commits or fails.
+
 ## Scheduler
 
 When the API starts, it also schedules a daily detection run with node-cron. The job calls the same function as `POST /api/detection/run`, with the same 1 June 2026 demo date. Two variables in `.env` control it:
@@ -109,7 +111,7 @@ The API logs one line at startup saying whether the job was scheduled. An invali
 [detection-job] finished in 3888 ms: 0 new flags (INACTIVE_SEAT=0, UNKNOWN_USAGE=0, ...)
 ```
 
-A failed run logs `[detection-job] failed` with the error, with connection strings removed. The server keeps running. If a run is still going when the next one is due, that tick is skipped.
+A failed run logs `[detection-job] failed` with the error, with connection strings removed. The server keeps running. If a run is still going when the next one is due, that tick is skipped. If a manual run holds the detection lock when the job fires, the job logs `[detection-job] skipped: another detection run is in progress` and tries again at the next scheduled time.
 
 The demo clock does not move, so every run after the first finds nothing new and creates zero flags. That is expected: the rules are idempotent. New flags appear only after new data arrives, for example from a CSV import.
 
@@ -130,7 +132,7 @@ Base path `/api`. Every response is JSON. Bad input gets a `400` with an `error`
 | Method and path | What it does |
 |---|---|
 | `GET /api/health` | Checks the database with `SELECT 1`. |
-| `POST /api/detection/run` | Runs the rules at 1 June 2026 and returns new flag counts by type. |
+| `POST /api/detection/run` | Runs the rules at 1 June 2026 and returns new flag counts by type. Returns `409` busy if another run is in progress. |
 | `POST /api/import/spend` | Imports a spend CSV (form field `file`). |
 | `POST /api/import/usage` | Imports a usage CSV (form field `file`). |
 | `GET /api/subscriptions` | Subscriptions with tool, owner, department, cost, and renewal date, soonest renewal first. |
@@ -207,7 +209,7 @@ npm run format
 
 - No vendor integrations. Nothing here can change a subscription at a real provider.
 - The dashboard is not built yet.
-- The daily job and a manual `POST /api/detection/run` are not locked against each other. If both run at the same moment, the unique dedupe key lets only one insert a flag. The other run fails and is logged. No duplicate flags are possible.
+- `npm run seed` does not take the detection lock. Do not reseed while a detection run is going.
 - There is no auth. Anyone who can reach the API can import CSVs and close flags.
 - The demo clock is fixed at 1 June 2026. Seat status and detection ignore today's date.
 - Flag savings are potential savings on demo data, not measured savings.
