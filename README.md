@@ -6,7 +6,7 @@ The Express API and the React app run on your machine. Postgres is hosted on [Ne
 
 ## Status
 
-Phase 3 is done. The API imports spend and usage CSVs, lists subscriptions, spend, seats, and flags, runs detection, and lets a person resolve or dismiss a flag. The React page still shows the health check. The scheduler and the dashboard are not built.
+Phase 4 is done. The API imports spend and usage CSVs, lists subscriptions, spend, seats, and flags, runs detection on demand and once a day, and lets a person resolve or dismiss a flag. The React page still shows the health check. The dashboard is not built.
 
 `npm run seed` writes the company and zero flags. Call the detection endpoint to create flags. It uses 1 June 2026, the same date as the seed.
 
@@ -92,6 +92,37 @@ The run uses 1 June 2026, not today's date. The first call inserts 10 flags:
 
 The 59-day Figma seat and the Google Workspace renewal 31 days out are not flagged. A second call inserts nothing. Dismissed or resolved flags stay closed. Detection only writes flags. It does not change a subscription or a seat.
 
+## Scheduler
+
+When the API starts, it also schedules a daily detection run with node-cron. The job calls the same function as `POST /api/detection/run`, with the same 1 June 2026 demo date. Two variables in `.env` control it:
+
+| Variable | Meaning |
+|---|---|
+| `DETECTION_ENABLED` | `true` (or `1`) turns the job on. `false` (or `0`) turns it off. If it is unset or has any other value, the job stays off. |
+| `DETECTION_CRON` | A 5-field cron expression, evaluated in UTC. The default `0 2 * * *` is 02:00 UTC (07:30 IST). |
+
+The API logs one line at startup saying whether the job was scheduled. An invalid cron expression or an unknown `DETECTION_ENABLED` value is logged and the job is skipped, but the API still starts. Each run logs its start and its finish with the count of new flags by type:
+
+```
+[detection-job] scheduled "0 2 * * *" (UTC)
+[detection-job] started (demo date 2026-06-01)
+[detection-job] finished in 3888 ms: 0 new flags (INACTIVE_SEAT=0, UNKNOWN_USAGE=0, ...)
+```
+
+A failed run logs `[detection-job] failed` with the error, with connection strings removed. The server keeps running. If a run is still going when the next one is due, that tick is skipped.
+
+The demo clock does not move, so every run after the first finds nothing new and creates zero flags. That is expected: the rules are idempotent. New flags appear only after new data arrives, for example from a CSV import.
+
+To watch it run, start the API with a one-minute schedule. The shell value overrides `.env`:
+
+```powershell
+$env:DETECTION_CRON='* * * * *'; npm run dev
+```
+
+The override stays set in that PowerShell window. Run `Remove-Item Env:DETECTION_CRON` afterwards.
+
+The job starts only from `src/index.js`, which is the process entry point. Tests import `src/app.js`, so they never start it.
+
 ## API
 
 Base path `/api`. Every response is JSON. Bad input gets a `400` with an `error` message. If Neon cannot be reached, the response is `503` `{ "status": "degraded" }`.
@@ -175,7 +206,8 @@ npm run format
 ## Limitations
 
 - No vendor integrations. Nothing here can change a subscription at a real provider.
-- The scheduler and the dashboard are not built yet.
+- The dashboard is not built yet.
+- The daily job and a manual `POST /api/detection/run` are not locked against each other. If both run at the same moment, the unique dedupe key lets only one insert a flag. The other run fails and is logged. No duplicate flags are possible.
 - There is no auth. Anyone who can reach the API can import CSVs and close flags.
 - The demo clock is fixed at 1 June 2026. Seat status and detection ignore today's date.
 - Flag savings are potential savings on demo data, not measured savings.
@@ -183,4 +215,4 @@ npm run format
 
 ## Next
 
-Phase 4 adds a daily node-cron job that calls the same detection function, controlled by `DETECTION_CRON` and `DETECTION_ENABLED`.
+Phase 5 adds the React dashboard: overview charts, inactive seats (with unknown usage kept separate), renewals and trials, overlaps and shadow IT, and suggested savings, each with Resolve and Dismiss.

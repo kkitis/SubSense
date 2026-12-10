@@ -13,7 +13,7 @@
     "seed": "node scripts/with-root-env.js npx prisma db seed",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "jest --runInBand"
+    "test": "node scripts/with-root-env.js jest"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
@@ -29,6 +29,7 @@
     "csv-parse": "^7.0.3",
     "express": "^5.3.0",
     "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
     "prisma": "^6.19.3"
   },
   "devDependencies": {
